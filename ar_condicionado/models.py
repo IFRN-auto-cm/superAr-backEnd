@@ -1,10 +1,7 @@
 from typing import Optional
-from modelos_marcas.models import ModelosMarcas 
-from salas.models import Salas 
-from agendamento.models import AgendamentoAcoes
 import decimal 
 
-from database import Base
+from models.models import Base
 
 from sqlalchemy import DECIMAL, ForeignKeyConstraint, Index, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship

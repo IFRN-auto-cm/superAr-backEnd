@@ -1,8 +1,6 @@
-from database import Base 
+from models.models import Base 
 from sqlalchemy import DECIMAL, Index, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship 
-from agendamento.models import *
-from modelos_marcas.models import *
 
 class Comandos(Base):
     __tablename__ = 'comandos'

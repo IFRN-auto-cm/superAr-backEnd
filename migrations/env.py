@@ -5,13 +5,14 @@ from ar_condicionado.models import ArCadastrados
 from comandos.models import Comandos
 from modelos_marcas.models import ModelosMarcasComando
 from modelos_marcas.models import ModelosMarcas
-from salas.models import Salas
+from salas.models import Salas 
+from agendamento.models import Agendamentos
 
 from sqlalchemy import engine_from_config
 from sqlalchemy import pool
 
 from alembic import context
-from database import Base
+from models.models import Base
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.

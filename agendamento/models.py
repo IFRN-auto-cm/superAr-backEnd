@@ -1,7 +1,4 @@
 from typing import Optional 
-from database import Base 
-from comandos.models import Comandos 
-from ar_condicionado.models import ArCadastrados
 import decimal
 import datetime
 from sqlalchemy import (
