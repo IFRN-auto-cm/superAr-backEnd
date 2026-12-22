@@ -34,4 +34,4 @@ COPY --chown=appuser:appuser . .
 
 USER appuser
 
-CMD ["flask", "--app", "api", "run", "--host=0.0.0.0", "--port=5000", "--debug"]
+CMD ["sh", "-c", "alembic upgrade head && exec flask --app api run --host=0.0.0.0 --port=5000 --debug"]
