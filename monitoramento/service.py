@@ -1,9 +1,18 @@
 """Regras e operações reutilizáveis da funcionalidade de monitoramento."""
+import logging
+
 import redisAccess as redis
 
-from mySocketio import emitir_status_all_ar, emitir_status_ar
+from mySocketio import (
+    emitir_atualizacao_ar,
+    emitir_atualizacao_sala,
+    emitir_status_all_ar,
+)
+from salas import service as salas_service
 
 from . import repository
+
+logger = logging.getLogger(__name__)
 
 
 class DispositivoNaoEncontradoError(Exception):
@@ -30,11 +39,7 @@ def registrar_status_mqtt(dados):
     sala_id = sala_condicionador["sala_id"]
 
     redis.atualizar_estado_dispositivo(ar_cadastrado_id, sala_id, dados)
-    emitir_status_ar(
-        ar_cadastrado_id=ar_cadastrado_id,
-        sala_id=sala_id,
-        dados=dados,
-    )
+    notificar_frontend(ar_cadastrado_id, sala_id, origem="status")
 
     return sala_condicionador
 
@@ -54,8 +59,49 @@ def registrar_availability(dados):
         device_id,
         dados.get("online"),
     )
+    notificar_frontend(ar_id, sala_id, origem="availability")
 
     return sala_condicionador
+
+
+def montar_atualizacoes(ar_cadastrado_id, sala_id, origem):
+    """Monta os eventos de tempo real a partir do estado atual (Redis + cadastro).
+
+    Retorna (dados_do_ar, dados_da_sala); dados_do_ar usa o mesmo formato dos
+    itens de condicionadoresAr em GET /salas. Só lê o banco, nunca grava.
+    """
+    sala = salas_service.obter_sala(sala_id=sala_id)
+    if sala is None:
+        return None, None
+    ar = next(
+        (item for item in sala["condicionadoresAr"] if item["id"] == ar_cadastrado_id),
+        None,
+    )
+    dados_sala = {
+        "sala_id": sala["id"],
+        "codDashboardSala": sala.get("codDashboardSala"),
+        "temperatura": sala.get("temperatura"),
+    }
+    if ar is not None:
+        ar = {
+            **ar,
+            "sala_id": sala["id"],
+            "codDashboardSala": sala.get("codDashboardSala"),
+            "origem": origem,
+        }
+    return ar, dados_sala
+
+
+def notificar_frontend(ar_cadastrado_id, sala_id, origem):
+    """Avisa o frontend; uma falha aqui não invalida o registro do MQTT."""
+    try:
+        dados_ar, dados_sala = montar_atualizacoes(ar_cadastrado_id, sala_id, origem)
+        if dados_ar is not None:
+            emitir_atualizacao_ar(sala_id, dados_ar)
+        if dados_sala is not None:
+            emitir_atualizacao_sala(dados_sala)
+    except Exception:
+        logger.exception("Não foi possível emitir a atualização em tempo real")
 
 
 def consultar_status_ar(ar_cadastrado_id):

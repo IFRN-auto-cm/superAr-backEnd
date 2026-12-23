@@ -163,8 +163,10 @@ def listar_ar_cadastrados(salas_permitidas=None):
         if status_ar is not None:
             ar["temperatura_medida"] = status_ar["temperatura_medida"]
             ar["status"] = "ligado" if status_ar["power"] else "desligado"
+            ar["online"] = bool(status_ar.get("online"))
         else:
             ar["status"] = "desconhecido"
             ar["temperatura_medida"] = "desconhecido"
+            ar["online"] = False
 
     return resultado

@@ -98,3 +98,23 @@ inválido / credenciais), 403 (sem permissão), 404, 409 (conflito) e 502 (SUAP 
 | `GET /teste-socket` | administrador |
 
 As rotas internas `/internal/mqtt/*`, usadas pelo `mqtt-service`, não mudaram.
+
+## Tempo real (Socket.IO)
+
+Namespace `/monitoramento` (pelo proxy HTTPS: caminho `/socket.io/`). A conexão exige o JWT:
+`io("/monitoramento", { auth: { token } })`; sem token válido ela é recusada. Ao conectar, o
+backend inscreve a conexão nas rooms permitidas pelo papel: `autenticados` (todos),
+`acesso_total` (administrador) e `sala:<id>` (salas do supervisor ou dos prédios do gerente).
+Mudanças de papel ou de vínculo valem na próxima conexão (o frontend reconecta ao recarregar o
+usuário ou ao entrar de novo).
+
+Quando o `mqtt-service` chama `POST /internal/mqtt/status` ou `POST /internal/mqtt/availability`,
+o backend atualiza o Redis (o banco não é alterado) e emite:
+
+| Evento | Para quem | Conteúdo |
+| --- | --- | --- |
+| `ar_atualizado` | `acesso_total` e `sala:<id>` da sala do aparelho | mesmo formato de `condicionadoresAr` em `GET /salas` (`id`, `nome`, `status` online/offline, `estado` ligado/desligado/desconhecido, `temperatura_medida`, `temperatura_ajuste`, `marca`, `modelo`, `atuador`) + `sala_id`, `codDashboardSala`, `origem` (`status` ou `availability`) |
+| `sala_atualizada` | `autenticados` | `{sala_id, codDashboardSala, temperatura}` (média dos aparelhos online) |
+
+O evento antigo `status_ar_atualizado` (payload MQTT bruto) não é mais enviado a todos.
+`inscrever_sala` só aceita salas que o usuário alcança.
