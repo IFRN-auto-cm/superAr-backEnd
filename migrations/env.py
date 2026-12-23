@@ -6,6 +6,7 @@ from comandos.models import Comandos
 from modelos_marcas.models import ModelosMarcasComando
 from modelos_marcas.models import ModelosMarcas
 from salas.models import Salas
+from administracao import models as administracao_models  # noqa: F401
 
 from sqlalchemy import engine_from_config
 from sqlalchemy import pool
