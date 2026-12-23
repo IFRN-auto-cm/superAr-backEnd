@@ -57,6 +57,15 @@ def atualizar_ar_cadastrado(
         return resultado.rowcount
 
 
+def atualizar_temperatura_referencia(ar_cadastrado_id, temperatura_referencia):
+    with SessionLocal.begin() as session:
+        session.execute(
+            update(ArCadastrados)
+            .where(ArCadastrados.id == ar_cadastrado_id)
+            .values(temperatura_referencia=temperatura_referencia)
+        )
+
+
 def buscar_comando_ar(ar_cadastrado_id, comando_nome):
     consulta = (
         select(

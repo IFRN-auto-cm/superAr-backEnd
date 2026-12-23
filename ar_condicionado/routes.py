@@ -92,9 +92,13 @@ def enviar_comando_ar(ar_cadastrado_id):
     negado = _negar_se_fora_do_escopo(ar_cadastrado_id)
     if negado:
         return negado
-    comando_nome = (request.get_json(silent=True) or {}).get("comando_nome")
+    dados = request.get_json(silent=True) or {}
+    comando_nome = dados.get("comando_nome")
+    temperatura_referencia = dados.get("temperatura_referencia")
     try:
-        resposta = service.enviar_comando_ar(ar_cadastrado_id, comando_nome)
+        resposta = service.enviar_comando_ar(
+            ar_cadastrado_id, comando_nome, temperatura_referencia
+        )
         auditoria.registrar(
             auditoria.LOG_COMANDO_ENVIADO,
             f"Comando '{comando_nome}' enviado ao ar-condicionado {ar_cadastrado_id}",

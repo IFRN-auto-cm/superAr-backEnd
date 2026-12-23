@@ -88,7 +88,7 @@ inválido / credenciais), 403 (sem permissão), 404, 409 (conflito) e 502 (SUAP 
 | `GET /salas`, `/salas/<id>`, `/salas/codigo/..`, `/salas/dashboard/..` | logado; `condicionadoresAr` vem vazio nas salas fora do alcance e cada sala traz `pode_controlar` |
 | `POST /salas` | gerente (no próprio prédio) |
 | `GET /status-ar/<id>`, `GET /status-all-ar` | logado, filtrado pelo alcance |
-| `POST /ar-cadastrados/<id>/enviar-comando` | supervisor (sala alcançada) |
+| `POST /ar-cadastrados/<id>/enviar-comando` | supervisor (sala alcançada); corpo `{comando_nome, temperatura_referencia?}`. Após publicar no MQTT grava o setpoint em `ar_cadastrados.temperatura_referencia`: o de `ligar <temp>` ou, em `desligar`, o `temperatura_referencia` opcional (16 a 30; fora disso, `400`) |
 | `GET /ar-cadastrados` | supervisor (filtrado) |
 | `POST /ar-cadastrados/<id>`, `GET /getEditFomrArData/<id>` | gerente (sala alcançada) |
 | `POST /ar-cadastrados`, `GET /getAddFomrArData` | administrador |

@@ -7,6 +7,10 @@ from salas.service import lista_salas_basicas as lista_salas
 
 from . import repository
 
+# Faixa de temperaturas dos comandos "ligar <temperatura>".
+TEMPERATURA_MINIMA = 16
+TEMPERATURA_MAXIMA = 30
+
 
 class ComandoNaoEncontradoError(Exception):
     """Indica que o comando não está cadastrado para o aparelho."""
@@ -72,7 +76,27 @@ def atualizar_ar(ar_cadastrado_id, data):
     )
 
 
-def enviar_comando_ar(ar_cadastrado_id, comando_nome):
+def _validar_temperatura_referencia(valor):
+    try:
+        if isinstance(valor, bool):
+            raise ValueError
+        temperatura = float(valor)
+    except (TypeError, ValueError):
+        raise ValueError("temperatura_referencia inválida") from None
+    if not TEMPERATURA_MINIMA <= temperatura <= TEMPERATURA_MAXIMA:
+        raise ValueError(
+            "temperatura_referencia deve estar entre "
+            f"{TEMPERATURA_MINIMA} e {TEMPERATURA_MAXIMA}"
+        )
+    return temperatura
+
+
+def enviar_comando_ar(ar_cadastrado_id, comando_nome, temperatura_referencia=None):
+    """Envia o comando ao aparelho e grava o setpoint no banco.
+
+    Em "ligar <temperatura>" o setpoint é o do próprio comando. Em "desligar",
+    só muda se temperatura_referencia for informada.
+    """
     if not comando_nome:
         raise ValueError("comando_nome é obrigatório")
 
@@ -92,12 +116,18 @@ def enviar_comando_ar(ar_cadastrado_id, comando_nome):
 
     if comando_normalizado == "desligar":
         tipo_comando = "desligar"
+        setpoint = (
+            None
+            if temperatura_referencia is None
+            else _validar_temperatura_referencia(temperatura_referencia)
+        )
     elif comando_normalizado.split()[0] == "ligar":
         partes_comando = comando_nome.split()
         if len(partes_comando) < 2:
             raise ValueError("O comando ligar precisa informar a referência")
         tipo_comando = "ligar"
         referencia = partes_comando[1]
+        setpoint = _validar_temperatura_referencia(referencia)
     else:
         raise ValueError("Comando não suportado")
 
@@ -109,6 +139,10 @@ def enviar_comando_ar(ar_cadastrado_id, comando_nome):
     }
     endereco_atuador = dados["atuador"]
     publicar_mqtt(endereco_atuador, payload)
+
+    # Só grava depois da publicação: se ela falhar, o banco não muda.
+    if setpoint is not None:
+        repository.atualizar_temperatura_referencia(ar_cadastrado_id, setpoint)
 
     return {
         "status": "ok",

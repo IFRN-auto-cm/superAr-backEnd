@@ -30,7 +30,7 @@ def comando_mock(monkeypatch):
     from ar_condicionado import service
     chamadas = []
 
-    def enviar(ar_id, comando):
+    def enviar(ar_id, comando, _temperatura_referencia=None):
         chamadas.append((ar_id, comando))
         return {"status": "ok"}
 
