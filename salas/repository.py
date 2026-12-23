@@ -7,12 +7,12 @@ from modelos_marcas.models import ModelosMarcas
 from .models import Salas
 
 
-def inserir_sala(nome, predio, codigo, cod_dashboard_sala):
+def inserir_sala(nome, predio, codigo, cod_dashboard_sala, predio_id=None):
     consulta = text(
         """
         INSERT INTO salas
-        (nome, predio, codigo, codDashboardSala)
-        VALUES (:nome, :predio, :codigo, :cod_dashboard_sala)
+        (nome, predio, predio_id, codigo, codDashboardSala)
+        VALUES (:nome, :predio, :predio_id, :codigo, :cod_dashboard_sala)
         """
     )
     with SessionLocal.begin() as session:
@@ -21,6 +21,7 @@ def inserir_sala(nome, predio, codigo, cod_dashboard_sala):
             {
                 "nome": nome,
                 "predio": predio,
+                "predio_id": predio_id,
                 "codigo": codigo,
                 "cod_dashboard_sala": cod_dashboard_sala,
             },

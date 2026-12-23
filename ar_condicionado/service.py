@@ -12,6 +12,17 @@ class ComandoNaoEncontradoError(Exception):
     """Indica que o comando não está cadastrado para o aparelho."""
 
 
+class ArNaoEncontradoError(Exception):
+    """Indica que o ar-condicionado não existe."""
+
+
+def sala_do_ar(ar_cadastrado_id):
+    existe, sala_id = repository.buscar_sala_do_ar(ar_cadastrado_id)
+    if not existe:
+        raise ArNaoEncontradoError("Ar-condicionado não encontrado")
+    return sala_id
+
+
 def publicar_mqtt(endereco, payload):
     return mqtt_service_client.publicar_comando_ar(
         atuador=endereco,
@@ -142,8 +153,10 @@ def obter_dados_formulario_edicao(ar_cadastrado_id):
     return {"status": "ok", "dados": dados}
 
 
-def listar_ar_cadastrados():
+def listar_ar_cadastrados(salas_permitidas=None):
     resultado = repository.listar_ar_cadastrados()
+    if salas_permitidas is not None:
+        resultado = [ar for ar in resultado if ar["sala_id"] in salas_permitidas]
 
     for ar in resultado:
         status_ar = redis.consultar_estado_dispositivo(ar["id"])

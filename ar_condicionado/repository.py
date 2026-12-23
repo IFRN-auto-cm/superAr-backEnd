@@ -114,6 +114,7 @@ def listar_ar_cadastrados():
             ArCadastrados.temperatura_referencia,
             Salas.nome.label("sala_nome"),
             Salas.codigo.label("sala_cod"),
+            Salas.id.label("sala_id"),
             ModelosMarcas.marca,
             ModelosMarcas.modelo,
             ArCadastrados.atuador,
@@ -127,3 +128,13 @@ def listar_ar_cadastrados():
     )
     with SessionLocal() as session:
         return [dict(row) for row in session.execute(consulta).mappings().all()]
+
+
+def buscar_sala_do_ar(ar_cadastrado_id):
+    """Retorna (existe, sala_id) do ar-condicionado."""
+    with SessionLocal() as session:
+        linha = session.execute(
+            select(ArCadastrados.id, ArCadastrados.sala)
+            .where(ArCadastrados.id == ar_cadastrado_id)
+        ).first()
+        return (linha is not None, linha.sala if linha else None)

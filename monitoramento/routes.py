@@ -1,5 +1,14 @@
 from flask import Blueprint, current_app, jsonify, request
 
+from administracao.models import PAPEL_ADMINISTRADOR
+from autenticacao.permissoes import (
+    pode_acessar_sala,
+    requer_login,
+    requer_papel,
+    salas_permitidas,
+    usuario_atual,
+)
+
 from . import service
 
 
@@ -42,8 +51,14 @@ def registrar_availability():
 
 
 @bp.route("/status-ar/<int:ar_cadastrado_id>", methods=["GET"])
+@requer_login
 def enviar_status_ar(ar_cadastrado_id):
     resposta = service.consultar_status_ar(ar_cadastrado_id)
+    if resposta and not pode_acessar_sala(usuario_atual(), resposta.get("sala_id")):
+        return jsonify({
+            "status": "erro",
+            "mensagem": "Sem permissão sobre os equipamentos desta sala",
+        }), 403
 
     return jsonify({
         "status": "ok",
@@ -52,8 +67,15 @@ def enviar_status_ar(ar_cadastrado_id):
 
 
 @bp.route("/status-all-ar", methods=["GET"])
+@requer_login
 def enviar_status_all_ar():
     dados = service.consultar_status_todos_ars()
+    permitidas = salas_permitidas(usuario_atual())
+    if permitidas is not None:
+        dados = [
+            ar for ar in dados
+            if ar and str(ar.get("sala_id")) in {str(s) for s in permitidas}
+        ]
 
     return jsonify({
         "status": "ok",
@@ -63,6 +85,7 @@ def enviar_status_all_ar():
 
 
 @bp.get("/teste-socket")
+@requer_papel(PAPEL_ADMINISTRADOR)
 def teste_socket():
     service.emitir_status_teste()
 
