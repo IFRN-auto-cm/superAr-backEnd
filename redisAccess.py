@@ -5,6 +5,7 @@ from typing import Any
 
 
 ONLINE_TTL_SECONDS = 90
+VALOR_SEM_LEITURA = -999
 
 redis_client = redis.Redis(
   host=os.getenv("REDIS_HOST", "redis"),
@@ -98,6 +99,9 @@ def consultar_estado_dispositivo(device_id: str) -> dict | None:
       try:
         estado[campo] = float(valor)
       except ValueError:
+        estado[campo] = None
+      # O firmware envia -999 quando não tem a leitura.
+      if estado[campo] is not None and estado[campo] <= VALOR_SEM_LEITURA:
         estado[campo] = None
   return estado
 
