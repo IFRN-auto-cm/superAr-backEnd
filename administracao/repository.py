@@ -42,6 +42,15 @@ def buscar_usuario_por_matricula(matricula, incluir_senha=False):
         return dict(linha) if linha else None
 
 
+def matriculas_cadastradas(matriculas):
+    if not matriculas:
+        return set()
+    with SessionLocal() as session:
+        return set(session.execute(
+            select(Usuario.matricula).where(Usuario.matricula.in_(matriculas))
+        ).scalars())
+
+
 def listar_usuarios(busca=None, papel=None, vinculo=None):
     consulta = select(*COLUNAS_USUARIO).order_by(Usuario.nome)
     if busca:

@@ -4,7 +4,11 @@ Contrato conforme https://suap.ifrn.edu.br/api/openapi.json:
 
 - POST /api/token/pair  {username, password} -> {username, access, refresh}
 - GET  /api/rh/eu/              (Authorization: Bearer <access>) -> dados pessoais
+- POST /api/token/refresh {refresh} -> {access, refresh}
+- GET  /api/rh/eu/              (Authorization: Bearer <access>) -> dados pessoais
 - GET  /api/rh/meus-vinculos/   (Authorization: Bearer <access>) -> vínculos paginados
+- GET  /api/rh/servidores/?nome=&matricula=   -> servidores ativos (paginado)
+- GET  /api/ensino/aluno-resumido/?matricula= -> [{aluno: {...}}]
 
 Caminhos configuráveis: SUAP_URL, SUAP_TOKEN_PATH, SUAP_EU_PATH, SUAP_VINCULOS_PATH.
 """
@@ -27,6 +31,14 @@ class SuapIndisponivelError(Exception):
     """Falha de comunicação com o SUAP."""
 
 
+class SuapTokenExpiradoError(Exception):
+    """O SUAP recusou o token de acesso (401)."""
+
+
+class SuapSemPermissaoError(Exception):
+    """O usuário do SUAP não tem permissão para a consulta (403)."""
+
+
 def _base():
     return os.getenv("SUAP_URL", "https://suap.ifrn.edu.br").rstrip("/")
 
@@ -36,10 +48,11 @@ def _url(variavel, padrao):
     return f"{_base()}/{caminho.lstrip('/')}"
 
 
-def _get(url, token):
+def _get(url, token, params=None):
     resposta = requests.get(
         url,
         headers={"Authorization": f"Bearer {token}"},
+        params=params,
         timeout=TIMEOUT_SEGUNDOS,
     )
     resposta.raise_for_status()
@@ -47,7 +60,7 @@ def _get(url, token):
 
 
 def autenticar(matricula, senha):
-    """Retorna o token de acesso (access) do SUAP para as credenciais."""
+    """Retorna os tokens {access, refresh} do SUAP para as credenciais."""
     try:
         resposta = requests.post(
             _url("SUAP_TOKEN_PATH", "/api/token/pair"),
@@ -64,10 +77,30 @@ def autenticar(matricula, senha):
         logger.error("SUAP respondeu %s ao autenticar", resposta.status_code)
         raise SuapIndisponivelError("SUAP indisponível")
 
-    token = (resposta.json() or {}).get("access")
-    if not token:
+    dados = resposta.json() or {}
+    if not dados.get("access"):
         raise SuapIndisponivelError("Resposta inesperada do SUAP")
-    return token
+    return {"access": dados["access"], "refresh": dados.get("refresh")}
+
+
+def renovar(refresh):
+    """Obtém um novo access a partir do refresh token."""
+    try:
+        resposta = requests.post(
+            _url("SUAP_REFRESH_PATH", "/api/token/refresh"),
+            json={"refresh": refresh},
+            timeout=TIMEOUT_SEGUNDOS,
+        )
+    except requests.RequestException as erro:
+        raise SuapIndisponivelError("SUAP indisponível") from erro
+    if resposta.status_code in (400, 401, 403, 422):
+        raise SuapTokenExpiradoError("Sessão do SUAP expirada")
+    if not resposta.ok:
+        raise SuapIndisponivelError("SUAP indisponível")
+    dados = resposta.json() or {}
+    if not dados.get("access"):
+        raise SuapTokenExpiradoError("Sessão do SUAP expirada")
+    return {"access": dados["access"], "refresh": dados.get("refresh") or refresh}
 
 
 def obter_meus_dados(token, matricula):
@@ -148,3 +181,63 @@ def normalizar_dados(eu, vinculos, matricula):
         "foto_url": _url_foto(eu.get("foto")),
         "vinculo": normalizar_vinculo(eu.get("tipo_usuario"), vinculos),
     }
+
+
+# ============================================================
+# Pesquisa de pessoas (usada pelo administrador)
+# ============================================================
+
+def _consultar(variavel, padrao, token, params):
+    try:
+        return _get(_url(variavel, padrao), token, params)
+    except requests.HTTPError as erro:
+        status = erro.response.status_code if erro.response is not None else None
+        if status == 401:
+            raise SuapTokenExpiradoError("Sessão do SUAP expirada") from erro
+        if status == 403:
+            raise SuapSemPermissaoError("Sem permissão no SUAP para esta consulta") from erro
+        if status == 404:
+            return None
+        raise SuapIndisponivelError("Erro ao consultar o SUAP") from erro
+    except (requests.RequestException, ValueError) as erro:
+        raise SuapIndisponivelError("Erro ao consultar o SUAP") from erro
+
+
+def _pessoa_servidor(servidor):
+    return {
+        "matricula": str(servidor.get("matricula") or "").strip(),
+        "nome": servidor.get("nome"),
+        "email": servidor.get("email"),
+        "foto_url": _url_foto(servidor.get("url_foto_75x100") or servidor.get("foto")),
+        "vinculo": _classificar(servidor.get("categoria")) or "tae",
+        "campus": servidor.get("campus"),
+        "descricao": servidor.get("cargo") or servidor.get("setor_suap"),
+    }
+
+
+def _pessoa_aluno(aluno):
+    return {
+        "matricula": str(aluno.get("matricula") or "").strip(),
+        "nome": aluno.get("nome"),
+        "email": aluno.get("email_academico"),
+        "foto_url": _url_foto(aluno.get("foto")),
+        "vinculo": "aluno",
+        "campus": aluno.get("campus"),
+        "descricao": aluno.get("curso"),
+    }
+
+
+def pesquisar_servidores(token, nome=None, matricula=None):
+    params = {"nome": nome} if nome else {"matricula": matricula}
+    dados = _consultar("SUAP_SERVIDORES_PATH", "/api/rh/servidores/", token, params)
+    resultados = dados.get("results", []) if isinstance(dados, dict) else (dados or [])
+    return [_pessoa_servidor(s) for s in resultados if s.get("matricula")]
+
+
+def pesquisar_aluno(token, matricula):
+    dados = _consultar(
+        "SUAP_ALUNO_PATH", "/api/ensino/aluno-resumido/", token, {"matricula": matricula}
+    )
+    itens = dados if isinstance(dados, list) else (dados or {}).get("results", [])
+    alunos = [(item.get("aluno") or item) for item in itens if isinstance(item, dict)]
+    return [_pessoa_aluno(a) for a in alunos if a.get("matricula")]

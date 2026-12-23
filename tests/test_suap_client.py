@@ -16,7 +16,7 @@ class Resposta:
 
     def raise_for_status(self):
         if not self.ok:
-            raise requests.HTTPError(f"{self.status_code}")
+            raise requests.HTTPError(f"{self.status_code}", response=self)
 
 
 EU = {
@@ -42,8 +42,8 @@ def http(monkeypatch):
         chamadas.append(("POST", url, json, None))
         return respostas[url]
 
-    def get(url, headers=None, timeout=None):
-        chamadas.append(("GET", url, None, headers))
+    def get(url, headers=None, params=None, timeout=None):
+        chamadas.append(("GET", url, params, headers))
         resposta = respostas[url]
         if isinstance(resposta, Exception):
             raise resposta
@@ -59,7 +59,7 @@ def test_autenticar_envia_username_password_e_devolve_access(http):
     chamadas, respostas = http
     respostas["https://suap.teste/api/token/pair"] = Resposta(
         200, {"username": "1234567", "access": "AAA", "refresh": "RRR"})
-    assert suap_client.autenticar("1234567", "s3nha") == "AAA"
+    assert suap_client.autenticar("1234567", "s3nha") == {"access": "AAA", "refresh": "RRR"}
     assert chamadas[0][2] == {"username": "1234567", "password": "s3nha"}
 
 
@@ -107,3 +107,52 @@ def test_falha_em_eu_impede_login(http):
 ])
 def test_classificacao_do_vinculo(vinculos, tipo_usuario, esperado):
     assert suap_client.normalizar_vinculo(tipo_usuario, vinculos) == esperado
+
+
+def test_renovar_token(http):
+    chamadas, respostas = http
+    respostas["https://suap.teste/api/token/refresh"] = Resposta(
+        200, {"access": "NOVO", "refresh": "R2"})
+    assert suap_client.renovar("R1") == {"access": "NOVO", "refresh": "R2"}
+    assert chamadas[0][2] == {"refresh": "R1"}
+
+
+def test_pesquisar_servidores_por_nome(http):
+    chamadas, respostas = http
+    respostas["https://suap.teste/api/rh/servidores/"] = Resposta(200, {
+        "count": 1, "next": None, "previous": None, "results": [{
+            "matricula": "1234567", "nome": "Maria da Silva", "setor_suap": "DIAC/CM",
+            "campus": "CM", "cargo": "Professor EBTT", "categoria": "docente",
+            "url_foto_75x100": "/media/fotos/75x100/m.jpg", "funcao": [],
+            "telefones_institucionais": [],
+        }]})
+    pessoas = suap_client.pesquisar_servidores("AAA", nome="maria")
+    assert chamadas[0][2] == {"nome": "maria"}
+    assert pessoas == [{
+        "matricula": "1234567", "nome": "Maria da Silva", "email": None,
+        "foto_url": "https://suap.teste/media/fotos/75x100/m.jpg", "vinculo": "docente",
+        "campus": "CM", "descricao": "Professor EBTT",
+    }]
+    assert chamadas[0][3] == {"Authorization": "Bearer AAA"}
+
+
+def test_pesquisar_aluno_por_matricula(http):
+    _, respostas = http
+    respostas["https://suap.teste/api/ensino/aluno-resumido/"] = Resposta(200, [{"aluno": {
+        "matricula": "20231014040001", "nome": "João", "email_academico": "joao@escolar",
+        "curso": "Informática", "campus": "CM", "foto": None, "situacao": "Matriculado",
+    }}])
+    pessoa = suap_client.pesquisar_aluno("AAA", "20231014040001")[0]
+    assert pessoa["vinculo"] == "aluno" and pessoa["descricao"] == "Informática"
+
+
+@pytest.mark.parametrize("status,erro", [
+    (401, suap_client.SuapTokenExpiradoError),
+    (403, suap_client.SuapSemPermissaoError),
+    (500, suap_client.SuapIndisponivelError),
+])
+def test_pesquisa_traduz_erros_http(http, status, erro):
+    _, respostas = http
+    respostas["https://suap.teste/api/rh/servidores/"] = Resposta(status, {})
+    with pytest.raises(erro):
+        suap_client.pesquisar_servidores("AAA", nome="x")

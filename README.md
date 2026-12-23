@@ -29,6 +29,13 @@ Login por matrícula e senha do SUAP; a API devolve um JWT (`Authorization: Bear
   com `Authorization: Bearer <access>` a API lê `GET /api/rh/eu/` (nome usual, e-mail, foto,
   tipo de usuário) e `GET /api/rh/meus-vinculos/` (tipo do vínculo e categoria do servidor,
   usados para classificar em discente, docente ou TAE). A matrícula gravada é a usada no login.
+- Pesquisa de pessoas para cadastro (`GET /admin/suap/pessoas`): nome → `GET /api/rh/servidores/?nome=`;
+  matrícula → `/api/rh/servidores/?matricula=` e `/api/ensino/aluno-resumido/?matricula=`
+  (o SUAP não oferece busca de alunos por nome). A consulta usa o token SUAP do próprio
+  administrador, guardado cifrado no Redis ao entrar pelo SUAP, pela duração da sessão e renovado
+  com o refresh token quando expira. Sem esse token, usa a conta de serviço
+  `SUAP_SERVICO_USUARIO`/`SUAP_SERVICO_SENHA`, se configurada; caso contrário responde 409 pedindo
+  novo login pelo SUAP. Permissão negada pelo SUAP → 403; falha do SUAP → 502.
 - O papel é lido do banco a cada requisição: uma mudança de papel vale na hora, sem novo login.
 - Variáveis (arquivo `.env` da raiz, veja `example.env`):
 
@@ -64,7 +71,8 @@ inválido / credenciais), 403 (sem permissão), 404, 409 (conflito) e 502 (SUAP 
 | `GET /auth/config` | — | — | `{modo_desenvolvimento, login_suap_sem_senha}` |
 | `GET /admin/opcoes` | administrador | — | papéis, vínculos e tipos de log |
 | `GET /admin/usuarios` | administrador | `?busca=&papel=&vinculo=` | lista com `salas` e `predios` de cada usuário |
-| `POST /admin/usuarios` | administrador | `{matricula, nome, papel?, vinculo?}` | `201 {dados: id}` |
+| `GET /admin/suap/pessoas` | administrador | `?termo=` (mín. 3 caracteres) | `{dados: [{matricula, nome, email, foto_url, vinculo, campus, descricao, ja_cadastrado}], avisos}` |
+| `POST /admin/usuarios` | administrador | `{matricula, nome, papel?, vinculo?, email?, foto_url? (https), via_suap?}` | `201 {dados: id}` |
 | `PUT /admin/usuarios/<id>` | administrador | `{papel?, ativo?, vinculo?}` | usuário atualizado |
 | `PUT /admin/usuarios/<id>/salas` | administrador | `{sala_ids: []}` | salas supervisionadas |
 | `PUT /admin/usuarios/<id>/predios` | administrador | `{predio_ids: []}` | prédios gerenciados |

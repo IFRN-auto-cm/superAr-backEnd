@@ -1,6 +1,7 @@
 from flask import Blueprint, current_app, jsonify, request
 
 from administracao.models import PAPEL_ADMINISTRADOR, PAPEL_GERENTE
+from autenticacao import suap_client, suap_sessao
 from autenticacao.permissoes import predios_permitidos, requer_papel, usuario_atual
 
 from . import service
@@ -23,6 +24,12 @@ def _executar(funcao, *args, sucesso=200):
         return jsonify({"status": "erro", "mensagem": str(erro)}), 404
     except service.ConflitoError as erro:
         return jsonify({"status": "erro", "mensagem": str(erro)}), 409
+    except suap_sessao.SemSessaoSuapError as erro:
+        return jsonify({"status": "erro", "mensagem": str(erro)}), 409
+    except PermissionError as erro:
+        return jsonify({"status": "erro", "mensagem": str(erro)}), 403
+    except (suap_client.SuapIndisponivelError, suap_client.SuapTokenExpiradoError) as erro:
+        return jsonify({"status": "erro", "mensagem": str(erro)}), 502
     except Exception:
         current_app.logger.exception("Erro na administração")
         return jsonify({"status": "erro", "mensagem": "Erro interno"}), 500
@@ -44,6 +51,12 @@ def listar_usuarios():
 @requer_papel(PAPEL_ADMINISTRADOR)
 def criar_usuario():
     return _executar(service.criar_usuario, request.get_json(silent=True), sucesso=201)
+
+
+@bp.get("/suap/pessoas")
+@requer_papel(PAPEL_ADMINISTRADOR)
+def pesquisar_suap():
+    return _executar(service.pesquisar_suap, request.args.get("termo"), usuario_atual())
 
 
 @bp.put("/usuarios/<int:usuario_id>")

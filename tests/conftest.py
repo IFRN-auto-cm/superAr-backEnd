@@ -31,10 +31,34 @@ def engine():
     database.Base.metadata.drop_all(engine)
 
 
+class RedisFalso:
+    def __init__(self):
+        self.dados = {}
+
+    def set(self, chave, valor, ex=None):
+        self.dados[chave] = valor
+
+    def get(self, chave):
+        return self.dados.get(chave)
+
+    def delete(self, chave):
+        self.dados.pop(chave, None)
+
+
 @pytest.fixture
-def app(engine, monkeypatch):
+def redis_falso(monkeypatch):
+    import redisAccess
+    falso = RedisFalso()
+    monkeypatch.setattr(redisAccess, "redis_client", falso)
+    return falso
+
+
+@pytest.fixture
+def app(engine, redis_falso, monkeypatch):
     monkeypatch.setenv("AUTH_MODO_DESENVOLVIMENTO", "true")
     monkeypatch.setenv("AUTH_DEV_SUAP_SEM_SENHA", "false")
+    monkeypatch.delenv("SUAP_SERVICO_USUARIO", raising=False)
+    monkeypatch.delenv("SUAP_SERVICO_SENHA", raising=False)
     import redisAccess
     monkeypatch.setattr(redisAccess, "consultar_estado_dispositivo", lambda _id: None)
     from api import create_app
@@ -58,7 +82,7 @@ def suap(monkeypatch):
     def autenticar(matricula, senha):
         if senha != "senha-suap" or matricula not in perfis:
             raise suap_client.SuapCredenciaisInvalidasError("Matrícula ou senha inválidas")
-        return f"token-{matricula}"
+        return {"access": f"token-{matricula}", "refresh": f"refresh-{matricula}"}
 
     def obter_meus_dados(token, _matricula):
         return perfis[token.removeprefix("token-")]

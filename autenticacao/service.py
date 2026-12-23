@@ -1,4 +1,6 @@
 """Regras de login: SUAP, usuários locais de teste e emissão do JWT."""
+import logging
+
 from flask_jwt_extended import create_access_token
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -8,10 +10,13 @@ from administracao.models import (
     ORIGEM_LOCAL,
     ORIGEM_SUAP,
     PAPEIS,
+    PAPEL_ADMINISTRADOR,
     PAPEL_USUARIO,
 )
 
-from . import config, permissoes, suap_client
+from . import config, permissoes, suap_client, suap_sessao
+
+logger = logging.getLogger(__name__)
 
 
 class CredenciaisInvalidasError(Exception):
@@ -44,10 +49,10 @@ def _login_suap(matricula, senha, existente):
     if not senha:
         raise CredenciaisInvalidasError("Senha é obrigatória")
     try:
-        token = suap_client.autenticar(matricula, senha)
+        tokens = suap_client.autenticar(matricula, senha)
     except suap_client.SuapCredenciaisInvalidasError as erro:
         raise CredenciaisInvalidasError(str(erro)) from erro
-    dados = suap_client.obter_meus_dados(token, matricula)
+    dados = suap_client.obter_meus_dados(tokens["access"], matricula)
 
     if existente is None:
         existente = usuarios_repository.buscar_usuario_por_matricula(dados["matricula"])
@@ -64,14 +69,25 @@ def _login_suap(matricula, senha, existente):
             {"matricula": dados["matricula"], "papel": PAPEL_USUARIO},
             usuario_id=novo_id,
         )
-        return usuarios_repository.buscar_usuario_por_id(novo_id)
+        return usuarios_repository.buscar_usuario_por_id(novo_id), tokens
 
     # Atualiza os dados cadastrais, preservando o papel atribuído.
     usuarios_repository.atualizar_usuario(existente["id"], origem=ORIGEM_SUAP, **{
         chave: valor for chave, valor in dados.items()
         if chave != "matricula" and valor is not None
     })
-    return usuarios_repository.buscar_usuario_por_id(existente["id"])
+    return usuarios_repository.buscar_usuario_por_id(existente["id"]), tokens
+
+
+def _guardar_sessao_suap(usuario, tokens):
+    """Guarda os tokens do SUAP de administradores para a pesquisa de pessoas."""
+    try:
+        if tokens and usuario["papel"] == PAPEL_ADMINISTRADOR:
+            suap_sessao.guardar(usuario["id"], tokens)
+        else:
+            suap_sessao.remover(usuario["id"])
+    except Exception:
+        logger.exception("Não foi possível guardar a sessão do SUAP")
 
 
 def login(dados):
@@ -88,6 +104,7 @@ def login(dados):
     if existente is not None and not existente["ativo"]:
         raise UsuarioDesativadoError("Usuário desativado")
 
+    tokens_suap = None
     if existente is not None and existente["origem"] == ORIGEM_LOCAL:
         usuario = _login_local(existente, senha)
         modo = "local"
@@ -95,13 +112,14 @@ def login(dados):
         usuario = existente
         modo = "desenvolvimento_sem_senha"
     else:
-        usuario = _login_suap(matricula, senha, existente)
+        usuario, tokens_suap = _login_suap(matricula, senha, existente)
         modo = "suap"
 
     if not usuario["ativo"]:
         raise UsuarioDesativadoError("Usuário desativado")
 
     usuarios_repository.registrar_login(usuario["id"])
+    _guardar_sessao_suap(usuario, tokens_suap)
     auditoria.registrar(
         auditoria.LOG_LOGIN,
         f"Login de {usuario['nome']} ({usuario['matricula']})",
