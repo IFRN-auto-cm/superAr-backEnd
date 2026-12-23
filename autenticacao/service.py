@@ -47,7 +47,7 @@ def _login_suap(matricula, senha, existente):
         token = suap_client.autenticar(matricula, senha)
     except suap_client.SuapCredenciaisInvalidasError as erro:
         raise CredenciaisInvalidasError(str(erro)) from erro
-    dados = suap_client.obter_meus_dados(token)
+    dados = suap_client.obter_meus_dados(token, matricula)
 
     if existente is None:
         existente = usuarios_repository.buscar_usuario_por_matricula(dados["matricula"])

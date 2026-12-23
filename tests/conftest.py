@@ -60,7 +60,7 @@ def suap(monkeypatch):
             raise suap_client.SuapCredenciaisInvalidasError("Matrícula ou senha inválidas")
         return f"token-{matricula}"
 
-    def obter_meus_dados(token):
+    def obter_meus_dados(token, _matricula):
         return perfis[token.removeprefix("token-")]
 
     monkeypatch.setattr(suap_client, "autenticar", autenticar)

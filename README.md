@@ -24,6 +24,11 @@ Login por matrícula e senha do SUAP; a API devolve um JWT (`Authorization: Bear
 
 - No primeiro login pelo SUAP o usuário é cadastrado automaticamente com o papel `usuario`.
   Nos logins seguintes nome, e-mail, foto e vínculo são atualizados e o papel é mantido.
+- Integração com o SUAP ([documentação](https://suap.ifrn.edu.br/api/docs/), esquema em
+  `/api/openapi.json`): `POST /api/token/pair` com `{username, password}` devolve `access`;
+  com `Authorization: Bearer <access>` a API lê `GET /api/rh/eu/` (nome usual, e-mail, foto,
+  tipo de usuário) e `GET /api/rh/meus-vinculos/` (tipo do vínculo e categoria do servidor,
+  usados para classificar em discente, docente ou TAE). A matrícula gravada é a usada no login.
 - O papel é lido do banco a cada requisição: uma mudança de papel vale na hora, sem novo login.
 - Variáveis (arquivo `.env` da raiz, veja `example.env`):
 
@@ -33,7 +38,7 @@ Login por matrícula e senha do SUAP; a API devolve um JWT (`Authorization: Bear
 | `JWT_EXPIRACAO_MINUTOS` | validade do token (padrão 480) |
 | `AUTH_MODO_DESENVOLVIMENTO` | `true` libera login de usuários locais de teste (senha com hash no banco) |
 | `AUTH_DEV_SUAP_SEM_SENHA` | com o modo desenvolvimento, usuário já cadastrado pelo SUAP entra só com a matrícula |
-| `SUAP_URL`, `SUAP_TOKEN_PATH`, `SUAP_MEUS_DADOS_PATH` | endereços da API do SUAP |
+| `SUAP_URL`, `SUAP_TOKEN_PATH`, `SUAP_EU_PATH`, `SUAP_VINCULOS_PATH` | endereços da API do SUAP |
 
 ## Papéis
 
