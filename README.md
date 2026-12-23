@@ -1,0 +1,87 @@
+# superAr — backend
+
+API Flask (SQLAlchemy + Alembic, Socket.IO) do supervisório de condicionadores de ar.
+
+## Comandos
+
+```sh
+# subir o ambiente de desenvolvimento (na raiz do projeto)
+docker compose -f docker-compose.dev.yml up -d
+
+# migrações (já rodam automaticamente ao iniciar o container)
+docker exec superar-api-1 alembic upgrade head
+
+# testes (SQLite em memória; SUAP, MQTT e Redis simulados)
+docker exec superar-api-1 sh -c "pip install -r requirements-dev.txt && python -m pytest -q tests"
+
+# criar usuário local de teste (só faz login com AUTH_MODO_DESENVOLVIMENTO=true)
+docker exec -it superar-api-1 flask --app api usuarios criar-local <matricula> "<nome>" --papel administrador
+```
+
+## Autenticação
+
+Login por matrícula e senha do SUAP; a API devolve um JWT (`Authorization: Bearer <token>`).
+
+- No primeiro login pelo SUAP o usuário é cadastrado automaticamente com o papel `usuario`.
+  Nos logins seguintes nome, e-mail, foto e vínculo são atualizados e o papel é mantido.
+- O papel é lido do banco a cada requisição: uma mudança de papel vale na hora, sem novo login.
+- Variáveis (arquivo `.env` da raiz, veja `example.env`):
+
+| Variável | Uso |
+| --- | --- |
+| `JWT_SECRET_KEY` | chave de assinatura do JWT (obrigatória fora do modo desenvolvimento) |
+| `JWT_EXPIRACAO_MINUTOS` | validade do token (padrão 480) |
+| `AUTH_MODO_DESENVOLVIMENTO` | `true` libera login de usuários locais de teste (senha com hash no banco) |
+| `AUTH_DEV_SUAP_SEM_SENHA` | com o modo desenvolvimento, usuário já cadastrado pelo SUAP entra só com a matrícula |
+| `SUAP_URL`, `SUAP_TOKEN_PATH`, `SUAP_MEUS_DADOS_PATH` | endereços da API do SUAP |
+
+## Papéis
+
+| Papel | Pode |
+| --- | --- |
+| `usuario` | ver o dashboard **sem** os equipamentos |
+| `supervisor` | ver e comandar os equipamentos das salas vinculadas a ele |
+| `gerente` | ver, comandar e editar equipamentos das salas dos prédios vinculados; cadastrar salas nesses prédios; cadastrar marcas/modelos e sinais de comandos |
+| `administrador` | tudo: papéis, vínculos, novos comandos, novos equipamentos, prédios, logs |
+
+Toda alteração feita por um usuário (login, cadastro, mudança de papel/vínculo, comando enviado,
+cadastro/edição de equipamentos, comandos, marcas/modelos e salas) é gravada na tabela `logs`.
+
+## Endpoints novos
+
+Erros seguem `{"status": "erro", "mensagem": "..."}` com 400 (dados inválidos), 401 (sem token / token
+inválido / credenciais), 403 (sem permissão), 404, 409 (conflito) e 502 (SUAP indisponível).
+
+| Método e rota | Papel | Corpo / parâmetros | Resposta |
+| --- | --- | --- | --- |
+| `POST /auth/login` | — | `{matricula, senha}` | `{token, usuario}` |
+| `GET /auth/me` | logado | — | `{usuario}` com `salas`/`predios` alcançados (`null` = todos) |
+| `GET /auth/config` | — | — | `{modo_desenvolvimento, login_suap_sem_senha}` |
+| `GET /admin/opcoes` | administrador | — | papéis, vínculos e tipos de log |
+| `GET /admin/usuarios` | administrador | `?busca=&papel=&vinculo=` | lista com `salas` e `predios` de cada usuário |
+| `POST /admin/usuarios` | administrador | `{matricula, nome, papel?, vinculo?}` | `201 {dados: id}` |
+| `PUT /admin/usuarios/<id>` | administrador | `{papel?, ativo?, vinculo?}` | usuário atualizado |
+| `PUT /admin/usuarios/<id>/salas` | administrador | `{sala_ids: []}` | salas supervisionadas |
+| `PUT /admin/usuarios/<id>/predios` | administrador | `{predio_ids: []}` | prédios gerenciados |
+| `GET /admin/predios` | gerente | — | prédios (o gerente vê só os seus) |
+| `POST /admin/predios` | administrador | `{nome}` | `201 {dados: id}` |
+| `GET /admin/salas` | administrador | — | salas com prédio |
+| `GET /admin/logs` | administrador | `?busca=&tipo=&inicio=&fim=&pagina=&limite=` (datas ISO) | `{dados, total, pagina, limite}` |
+
+## Endpoints existentes que passaram a exigir login
+
+| Rota | Papel mínimo |
+| --- | --- |
+| `GET /salas`, `/salas/<id>`, `/salas/codigo/..`, `/salas/dashboard/..` | logado; `condicionadoresAr` vem vazio nas salas fora do alcance e cada sala traz `pode_controlar` |
+| `POST /salas` | gerente (no próprio prédio) |
+| `GET /status-ar/<id>`, `GET /status-all-ar` | logado, filtrado pelo alcance |
+| `POST /ar-cadastrados/<id>/enviar-comando` | supervisor (sala alcançada) |
+| `GET /ar-cadastrados` | supervisor (filtrado) |
+| `POST /ar-cadastrados/<id>`, `GET /getEditFomrArData/<id>` | gerente (sala alcançada) |
+| `POST /ar-cadastrados`, `GET /getAddFomrArData` | administrador |
+| `GET /comandos` | gerente |
+| `POST /comandos`, `DELETE /comandos/<id>` | administrador |
+| rotas de `/modelos-marcas*`, `/edite-modelos-marcas`, `/updateModelosComando` | gerente |
+| `GET /teste-socket` | administrador |
+
+As rotas internas `/internal/mqtt/*`, usadas pelo `mqtt-service`, não mudaram.
